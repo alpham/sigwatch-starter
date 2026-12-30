@@ -1,0 +1,12 @@
+[build-system]
+requires = ["maturin>=1.17,<2"]
+build-backend = "maturin"
+
+[project]
+name = "bpf-agent-sdk"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.maturin]
+python-source = "python"
+module-name = "bpf_agent_sdk._native"

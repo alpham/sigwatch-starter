@@ -1,0 +1,14 @@
+[package]
+name = "sdk-python"
+version = "0.1.0"
+license.workspace = true
+edition.workspace = true
+
+[lib]
+name = "_native"
+crate-type=["cdylib"]
+
+[dependencies]
+sdk-core = {path = "../core"}
+
+pyo3 = { version= "0.30.1", features = ["abi3-py311"]}

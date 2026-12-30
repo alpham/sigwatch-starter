@@ -1,0 +1,17 @@
+[package]
+name = "sdk-node"
+version = "0.1.0"
+license.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sdk-core = { path = "../core" }
+
+napi = "3.18.0"
+napi-derive = "3.9.0"
+
+[build-dependencies]
+napi-build = "2.8.0"

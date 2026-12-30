@@ -1,0 +1,14 @@
+[web]
+listen = "0.0.0.0:8765"
+db_path = "/var/lib/bpf-agent/signals.db"
+
+[anthropic]
+api_key = ""
+model = "claude-haiku-5-5"
+max_tokens = 1024
+api_version = "2023-06-01"
+
+[jev]
+api_key = ""
+url = "https://api.typesafe.ai/v1/systemone"
+model = "jev-latest"

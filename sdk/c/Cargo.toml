@@ -1,0 +1,11 @@
+[package]
+name = "sdk-c"
+version = "0.1.0"
+license.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+sdk-core = { path = "../core" }

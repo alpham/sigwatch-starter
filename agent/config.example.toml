@@ -1,0 +1,13 @@
+[storage]
+db_path = "/var/lib/bpf-agent/signals.db"
+
+[probes]
+signals = true
+processes = true
+
+[rules]
+protected = ["sleep"]
+
+[sdk_listener]
+socket_path = "/var/lib/bpf-agent/agent.sock"
+

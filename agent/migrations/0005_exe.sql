@@ -1,0 +1,2 @@
+ALTER TABLE processes ADD COLUMN exe TEXT;
+ALTER TABLE processes ADD COLUMN cmdline TEXT;

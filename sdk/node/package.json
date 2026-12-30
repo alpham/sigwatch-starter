@@ -1,0 +1,9 @@
+{
+  "name": "bpf-agent-sdk",
+  "version": "0.1.0",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "scripts": {
+    "build": "cargo build --release && cp \"${CARGO_TARGET_DIR:-../../target}/release/libsdk_node.so\" native.node"
+  }
+}

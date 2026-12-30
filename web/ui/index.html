@@ -1,0 +1,220 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>bpf-agent</title>
+<style>
+  body { font: 14px system-ui; margin: 24px; }
+  nav button { padding: 6px 12px; margin-right: 4px; }
+  nav button.on { font-weight: 600; }
+  input { padding: 6px; margin-right: 8px; }
+  table { border-collapse: collapse; margin-top: 16px; width: 100%; }
+  th, td { text-align: left; padding: 4px 10px; border-bottom: 1px solid #ddd; }
+  td, #tree { font-family: ui-monospace, monospace; }
+  #tree ul { list-style: none; margin: 0; padding-left: 20px; border-left: 1px solid #ddd; }
+  #tree > ul { padding-left: 0; border-left: 0; margin-top: 16px; }
+  #tree li { padding: 2px 0; }
+  #tree button { font-size: 11px; margin-left: 8px; }
+  .answer { white-space: pre-wrap; font-family: system-ui; background: #f4f6fb; padding: 6px 10px; margin: 4px 0; }
+  .verdict { margin-left: 8px; padding: 2px 8px; font-family: system-ui; white-space: nowrap; }
+  .dont_kill { background: #e3f4e8; color: #0a7d32; }
+  .investigate { background: #fff4d6; color: #7a5b00; }
+  .recommend_kill { background: #ffe3cc; color: #a34700; }
+  .kill_immediately { background: #fde8e8; color: #a40000; }
+  .live { color: #0a7d32; }
+  .dead, .meta { color: #999; }
+  .one { background: #fde8e8; color: #a40000; }
+  .many { background: #fff4d6; color: #7a5b00; }
+  .none { background: #eee; color: #555; }
+  .alert td { background: #fde8e8; color: #a40000; }
+</style>
+
+<nav>
+  <button id="tab-signals" class="on">Signals</button>
+  <button id="tab-procs">Processes</button>
+  <button id="tab-links">Links</button>
+</nav>
+
+<section id="signals">
+  <p>
+    <input id="sig" type="number" placeholder="signal number">
+    <input id="q" placeholder="process name">
+  </p>
+  <table>
+    <thead><tr><th>time</th><th>sig</th><th>sender</th><th>target</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</section>
+
+<section id="procs" hidden>
+  <p><label><input id="alive" type="checkbox"> running only</label></p>
+  <div id="tree"></div>
+</section>
+
+<section id="links" hidden>
+  <table>
+    <thead><tr><th>time</th><th>app</th><th>started</th><th>result</th><th>requests in flight</th></tr></thead>
+    <tbody id="link-rows"></tbody>
+  </table>
+</section>
+
+<script>
+  const $ = id => document.getElementById(id);
+  let view = 'signals';
+  const answers = new Map();
+
+  async function ask(id) {
+    answers.set(id, 'asking Haiku…');
+    loadProcs();
+    const r = await (await fetch('/api/explain/' + id)).json();
+    answers.set(id, r.text || 'error: ' + r.error);
+    loadProcs();
+  }
+
+  const verdicts = new Map();
+
+  async function judge(id) {
+    verdicts.set(id, { text: 'asking Jev…' });
+    loadProcs();
+    const r = await (await fetch('/api/judge/' + id, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ explanation: answers.get(id) }),
+    })).json();
+    const pct = r.confidence == null ? '' : `  (confidence ${Math.round(r.confidence * 100)}%)`;
+    verdicts.set(id, r.error ? { text: 'error: ' + r.error } : { cls: r.verdict, text: r.verdict + pct });
+    loadProcs();
+  }
+  async function loadSignals() {
+    const p = new URLSearchParams();
+    if ($('sig').value) p.set('sig', $('sig').value);
+    if ($('q').value) p.set('q', $('q').value);
+    const rows = await (await fetch('/api/signals?' + p)).json();
+    $('rows').replaceChildren(...rows.map(r => {
+      const tr = document.createElement('tr');
+      if (r.alert) tr.className = 'alert';
+      for (const v of [r.ts, r.alert ? `${r.sig}  ALERT` : r.sig,
+                       `${r.sender_comm} (${r.sender_pid})`,
+                       `${r.target_comm} (${r.target_pid})`]) {
+        tr.insertCell().textContent = v;
+      }
+      return tr;
+    }));
+  }
+
+  function parentOf(p, rows) {
+    let best = null;
+    for (const r of rows) {
+      if (r.pid !== p.ppid || r.start_ns > p.start_ns) continue;
+      if (r.end_ns !== null && r.end_ns < p.start_ns) continue;
+      if (!best || r.start_ns > best.start_ns) best = r;
+    }
+    return best;
+  }
+
+  function node(p, kids, isRoot) {
+    const live = p.end_ns === null;
+    const li = document.createElement('li');
+    const label = document.createElement('span');
+    label.className = live ? 'live' : 'dead';
+    label.textContent = `${live ? '●' : '○'} ${p.comm} (${p.pid})`;
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    const when = p.lost ? '  ended while the agent was down'
+      : live ? '  running'
+      : `  ran ${((p.end_ns - p.start_ns) / 1e9).toFixed(2)}s`;
+    meta.textContent = '  ' + p.started_at.slice(11, 19) + when
+      + (isRoot ? `  [parent ${p.ppid} not shown]` : '');
+    li.append(label, meta);
+    const cmd = p.cmdline || p.exe;
+    if (cmd) {
+      const c = document.createElement('span');
+      c.className = 'meta';
+      c.textContent = '  ' + cmd;
+      li.append(c);
+    }
+
+    const btn = document.createElement('button');
+    btn.textContent = 'ask Haiku';
+    btn.onclick = () => ask(p.id);
+    li.append(btn);
+    if (answers.has(p.id)) {
+      const a = document.createElement('div');
+      a.className = 'answer';
+      a.textContent = answers.get(p.id);
+      li.append(a);
+            const jb = document.createElement('button');
+      jb.textContent = 'ask Jev';
+      jb.onclick = () => judge(p.id);
+      li.append(jb);
+      const v = verdicts.get(p.id);
+      if (v) {
+        const s = document.createElement('span');
+        s.className = 'verdict ' + (v.cls || '');
+        s.textContent = v.text;
+        li.append(s);
+      }
+    }
+
+    const children = kids.get(p.id);
+    if (children) {
+      const ul = document.createElement('ul');
+      for (const c of children) ul.append(node(c, kids, false));
+      li.append(ul);
+    }
+    return li;
+  }
+
+  async function loadProcs() {
+    let rows = await (await fetch('/api/processes')).json();
+    if ($('alive').checked) rows = rows.filter(r => r.end_ns === null);
+    rows.sort((a, b) => a.start_ns - b.start_ns);
+    const kids = new Map(), roots = [];
+    for (const p of rows) {
+      const parent = parentOf(p, rows);
+      if (!parent) { roots.push(p); continue; }
+      if (!kids.has(parent.id)) kids.set(parent.id, []);
+      kids.get(parent.id).push(p);
+    }
+    roots.reverse();
+    const ul = document.createElement('ul');
+    for (const p of roots) ul.append(node(p, kids, true));
+    $('tree').replaceChildren(ul);
+  }
+
+  async function loadLinks() {
+    const rows = await (await fetch('/api/links')).json();
+    $('link-rows').replaceChildren(...rows.map(r => {
+      const suspects = JSON.parse(r.suspects);
+      const [cls, text] = suspects.length === 0 ? ['none', 'no request in flight']
+        : suspects.length === 1 ? ['one', 'one suspect']
+        : ['many', `ambiguous (${suspects.length})`];
+      const tr = document.createElement('tr');
+      for (const v of [r.ts.slice(11, 19), `${r.app} (${r.app_pid})`, `${r.cmdline} (${r.pid})`]) {
+        tr.insertCell().textContent = v;
+      }
+      const badge = document.createElement('span');
+      badge.className = 'verdict ' + cls;
+      badge.textContent = text;
+      tr.insertCell().append(badge);
+      tr.insertCell().textContent = suspects.map(s => `#${s.id} ${s.client}`).join(', ');
+      return tr;
+    }));
+  }
+
+  const views = { signals: loadSignals, procs: loadProcs, links: loadLinks };
+  const refresh = () => views[view]();
+
+  function show(v) {
+    view = v;
+    for (const name in views) {
+      $(name).hidden = name !== v;
+      $('tab-' + name).className = name === v ? 'on' : '';
+    }
+    refresh();
+  }
+
+  for (const name in views) $('tab-' + name).onclick = () => show(name);
+  $('alive').onchange = loadProcs;
+  $('sig').oninput = $('q').oninput = loadSignals;
+  refresh();
+  setInterval(refresh, 2000);
+</script>
